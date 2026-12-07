@@ -3,10 +3,11 @@ using GHelper.Linux.Platform;
 
 namespace GHelper.Linux.Gpu;
 
-/// <summary>Firmware MUX writes and the guard against MUX=0 with dgpu_disable=1; every write except the startup one goes through <see cref="Write"/>.</summary>
+/// <summary>Firmware MUX writes and the guard against MUX=0 with dgpu_disable=1.</summary>
 internal sealed class MuxLatch
 {
     private readonly IHardwareControl _wmi;
+    private readonly object _writeLock = new();
 
     /// <summary>
     /// Tracks pending MUX latch value within this session.
@@ -42,7 +43,33 @@ internal sealed class MuxLatch
     /// <summary>Latch the MUX for the next boot and record it; throws like SetGpuMuxMode and records nothing then.</summary>
     public void Write(int mux)
     {
-        _wmi.SetGpuMuxMode(mux);
+        lock (_writeLock)
+            WriteMuxAndBacklight(mux);
+    }
+
+    private void WriteMuxAndBacklight(int mux)
+    {
+        bool nativeBacklight = mux == 0;
+        bool backlightChanged = Fx608jmrBacklight.IsApplicable && Fx608jmrBacklight.SetNative(nativeBacklight);
+        try
+        {
+            _wmi.SetGpuMuxMode(mux);
+        }
+        catch
+        {
+            if (backlightChanged)
+            {
+                try
+                {
+                    Fx608jmrBacklight.SetNative(!nativeBacklight);
+                }
+                catch (Fx608jmrBacklight.UpdateFailed ex)
+                {
+                    Logger.WriteLine($"GPUModeControl: backlight rollback failed: {ex.Message}");
+                }
+            }
+            throw;
+        }
         _pending = mux;
         if (mux == 0)
             SetZeroFlag();

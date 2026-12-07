@@ -118,8 +118,8 @@ public class GPUModeControl
             // This ensures rapid clicks always result in the LAST choice winning.
             Logger.WriteLine($"GPUModeControl: switch in progress, scheduling {target} for reboot");
             var scheduleResult = ScheduleModeForReboot(target);
-            if (scheduleResult == GpuSwitchResult.EcoBlocked)
-                return GpuSwitchResult.EcoBlocked;
+            if (scheduleResult is GpuSwitchResult.EcoBlocked or GpuSwitchResult.Failed)
+                return scheduleResult;
             return GpuSwitchResult.Deferred;
         }
 
@@ -229,9 +229,7 @@ public class GPUModeControl
         if (Backend.ScheduleForReboot(target) is { } own)
             return own;
 
-        SaveModeToConfig(target);
-
-        // If target needs MUX change, latch it now (instant, safe)
+        // If the target needs a MUX change, prepare its backlight and latch it now.
         // Use _mux.Effective - if we already latched a MUX change this session,
         // we need to know the LATCHED value, not the stale hardware readback.
         int effectiveMux = _mux.Effective;
@@ -253,6 +251,7 @@ public class GPUModeControl
                 {
                     Logger.WriteLine($"GPUModeControl: ScheduleModeForReboot - failed to exit Eco: {ex.Message}");
                     // Can't latch MUX, but config is saved - ApplyPendingOnStartup will retry
+                    SaveModeToConfig(target);
                     GpuBootFiles.Write(target, _mux);
                     return GpuSwitchResult.RebootRequired;
                 }
@@ -263,6 +262,11 @@ public class GPUModeControl
             {
                 _mux.Write(targetMux);
             }
+            catch (Fx608jmrBacklight.UpdateFailed ex)
+            {
+                Logger.WriteLine($"GPUModeControl: ScheduleModeForReboot - {ex.Message}");
+                return GpuSwitchResult.Failed;
+            }
             catch (Exception ex)
             {
                 Logger.WriteLine($"GPUModeControl: ScheduleModeForReboot - MUX write failed: {ex.Message}");
@@ -270,6 +274,7 @@ public class GPUModeControl
             }
         }
 
+        SaveModeToConfig(target);
         // Write driver block so Eco can be applied safely after reboot.
         // For non-Eco targets, this removes any stale block artifacts.
         GpuBootFiles.Write(target, _mux);

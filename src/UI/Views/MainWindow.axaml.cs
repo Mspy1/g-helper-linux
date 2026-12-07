@@ -635,9 +635,7 @@ public partial class MainWindow : Window
         {
             // A hardware switch is blocking (buttons should be locked, but be defensive).
             // Save the user's latest choice so it wins after reboot.
-            gpu.ScheduleModeForReboot(target);
-            _currentGpuMode = (int)target;
-            UpdateGpuButtons();
+            ScheduleGpuModeAfterReboot(target);
             return;
         }
 
@@ -1007,11 +1005,7 @@ public partial class MainWindow : Window
         btnAfterReboot.Click += (_, _) =>
         {
             dialog.Close();
-            App.GpuModeCtrl?.ScheduleModeForReboot(target);
-            labelTipGPU.Text = Labels.Get("gpu_eco_pending");
-            RefreshGpuMode();
-            App.System?.ShowNotification(Labels.Get("gpu_mode"),
-                Labels.Get("gpu_eco_after_reboot"), "system-reboot");
+            ScheduleGpuModeAfterReboot(target);
         };
 
         btnCancel.Click += (_, _) =>
@@ -1081,6 +1075,18 @@ public partial class MainWindow : Window
             dialog.Show();
     }
 
+    private async void ScheduleGpuModeAfterReboot(GpuMode target)
+    {
+        var gpu = App.GpuModeCtrl;
+        if (gpu == null)
+            return;
+
+        LockGpuButtons(Labels.Get("gpu_eco_pending"));
+        var result = await Task.Run(() => gpu.ScheduleModeForReboot(target));
+        UnlockGpuButtons();
+        HandleGpuSwitchResult(result == GpuSwitchResult.RebootRequired ? GpuSwitchResult.Deferred : result, target);
+    }
+
     /// <summary>
     /// Switch Now flow: fresh-scan holders, send SIGTERM, escalate to SIGKILL,
     /// then either proceed with <see cref="GPUModeControl.TryReleaseAndSwitch"/>
@@ -1096,11 +1102,7 @@ public partial class MainWindow : Window
         if ((App.Wmi?.GetGpuMuxMode() ?? -1) == 0)
         {
             Logger.WriteLine("RunSwitchNowKillFlow: MUX=0 (Ultimate) - refusing live switch, reboot required");
-            App.GpuModeCtrl?.ScheduleModeForReboot(target);
-            labelTipGPU.Text = Labels.Get("gpu_eco_pending");
-            RefreshGpuMode();
-            App.System?.ShowNotification(Labels.Get("gpu_mode"),
-                Labels.Get("gpu_eco_after_reboot"), "system-reboot");
+            ScheduleGpuModeAfterReboot(target);
             return;
         }
 

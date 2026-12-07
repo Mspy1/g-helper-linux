@@ -1137,9 +1137,12 @@ public class App : Application
 
                 case GpuSwitchResult.DriverBlocking:
                     // Tray menu can't show a dialog - auto-schedule for reboot
-                    GpuModeCtrl.ScheduleModeForReboot(target);
-                    System?.ShowNotification(Labels.Get("gpu_mode"),
-                        Labels.Get("gpu_driver_scheduled"), "system-reboot");
+                    var scheduled = GpuModeCtrl.ScheduleModeForReboot(target);
+                    if (scheduled == GpuSwitchResult.RebootRequired)
+                        System?.ShowNotification(Labels.Get("gpu_mode"),
+                            Labels.Get("gpu_driver_scheduled"), "system-reboot");
+                    else
+                        result = scheduled;
                     break;
             }
             if (GpuSwitchNotice.For(result, target) is { } notice)

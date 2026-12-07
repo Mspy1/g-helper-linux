@@ -401,7 +401,7 @@ internal sealed class FirmwareGpuBackend : IGpuBackend
             Logger.WriteLine($"GPUModeControl: startup - latching MUX → {targetMux} for '{savedMode}'");
             try
             {
-                _wmi.SetGpuMuxMode(targetMux);
+                _mux.Write(targetMux);
             }
             catch (Exception ex)
             {
